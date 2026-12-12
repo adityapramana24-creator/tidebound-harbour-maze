@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TIDEBOUND — The Harbour Maze of the Ninth Tide</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%230e3a4d%27/%3E%3Cpath d=%27M13 26 L15 8 h2 L19 26 Z%27 fill=%27%23d64533%27/%3E%3Ccircle cx=%2716%27 cy=%277%27 r=%273%27 fill=%27%23ffd98a%27/%3E%3C/svg%3E">
+<link rel="stylesheet" href="./src/style.css">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
+</head>
+<body>
+<div id="app"></div>
+
+<div class="hud" id="title">
+  <h1>TIDEBOUND</h1>
+  <p>THE HARBOUR MAZE OF THE NINTH TIDE</p>
+</div>
+<div class="hud" id="level-card">
+  <div id="level-name">Level 1 · Low Quay</div>
+  <div id="level-sub">Learn the harbour chart</div>
+  <span id="zone-chip">LOW QUAY</span>
+  <div id="content-strip">5 LEVELS · TIDE GATE · SLUICE CANAL · TURNING WALLS · ALGAE STONE · WARDENS + CRYSTAL</div>
+</div>
+<div class="hud" id="stats">
+  TIME <b id="stat-time">02:10</b><br>
+  STEPS <b id="stat-steps">0</b><br>
+  PEARLS <b id="stat-pearls">0 / 5</b><br>
+  <span id="stat-hearts"></span>
+  <div id="tide-track"><div id="tide-fill"></div></div>
+</div>
+<div class="hud" id="crystal-chip"></div>
+<div class="hud" id="objective"></div>
+<div class="hud" id="mapwrap">
+  <span>HARBOUR CHART</span>
+  <canvas id="minimap" width="224" height="224"></canvas>
+</div>
+<div class="hud" id="controls-hint">WASD walk · click to chart a route · drag to look · R restart · P pause</div>
+<div class="hud" id="toast"></div>
+<div id="panel"><div id="panel-card"></div></div>
+
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
