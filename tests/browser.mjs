@@ -143,13 +143,15 @@ async function launch() {
 }
 
 async function goto(cdp, query) {
+  const started = Date.now();
   await cdp.send('Page.navigate', { url: 'http://127.0.0.1:' + PORT + '/' + query });
-  for (let i = 0; i < 60; i++) {
+  for (let i = 0; i < 320; i++) {
     await sleep(250);
     const ready = await cdp.evaluate('window.__tideboundReady === true').catch(() => false);
     if (ready) break;
   }
   await sleep(900);
+  console.log('info - goto ' + (query || '(title)') + ' ready in ' + (Date.now() - started) + 'ms');
 }
 
 const DIR_KEYS = {
@@ -164,13 +166,8 @@ async function nextDir(cdp) {
     const logic = await import('/src/logic.js');
     const game = window.__tidebound.game;
     const run = game.run;
-    let route = logic.routeTo(run, game.level.exit.x, game.level.exit.y);
-    if (!route) {
-      const helper = !run.switchOn && game.level.switchCell
-        ? game.level.switchCell : game.level.sluiceWheel;
-      if (!helper) return null;
-      route = logic.routeTo(run, helper.x, helper.y);
-    }
+    const objective = logic.objectiveCell(run);
+    const route = logic.routeTo(run, objective.x, objective.y);
     return route && route.length ? route[0] : null;
   })()`);
 }
@@ -178,7 +175,7 @@ async function nextDir(cdp) {
 async function playLevel(cdp, levelId) {
   let steps = 0;
   let retries = 0;
-  while (steps < 700) {
+  while (steps < 1100) {
     const state = await cdp.evaluate('window.__tidebound.state()');
     if (state.mode === 'won') return { steps, retries, state };
     if (state.mode === 'lost') {
@@ -214,7 +211,7 @@ async function playLevel(cdp, levelId) {
       if (now.steps !== stepsBefore || now.mode !== 'playing') break;
     }
   }
-  throw new Error('level ' + levelId + ' did not finish in 700 inputs');
+  throw new Error('level ' + levelId + ' did not finish in 1100 inputs');
 }
 
 async function runTest(cdp) {
@@ -266,7 +263,59 @@ async function runTest(cdp) {
   await cdp.key('KeyR', 'r');
   await sleep(400);
 
-  for (let levelId = 1; levelId <= 5; levelId++) {
+  // Satchel tools by real hotkeys: compass, flare, thread.
+  await cdp.key('KeyC', 'c');
+  await sleep(300);
+  state = await cdp.evaluate('window.__tidebound.state()');
+  check('C compass spends a charge', state.tools.compass === 2);
+  await cdp.key('KeyF', 'f');
+  await sleep(300);
+  state = await cdp.evaluate('window.__tidebound.state()');
+  check('F flare charts 100% and spends a charge',
+    state.tools.flare === 1 && state.charted === 100);
+  const routeDir = await nextDir(cdp);
+  const [rk, rn] = DIR_KEYS[routeDir];
+  await cdp.key(rk, rn);
+  await sleep(700);
+  await cdp.key('KeyB', 'b');
+  await sleep(300);
+  state = await cdp.evaluate('window.__tidebound.state()');
+  check('B thread returns to the dock and spends a charge',
+    state.tools.thread === 1 && state.player.x === 0);
+  await cdp.key('KeyA', 'a');
+  await sleep(300);
+  state = await cdp.evaluate('window.__tidebound.state()');
+  check('A anchor freezes tide and spends a charge',
+    state.tools.anchor === 1 && state.anchorLeft > 0);
+  await cdp.key('KeyL', 'l');
+  await sleep(300);
+  state = await cdp.evaluate('window.__tidebound.state()');
+  check('L lantern spends a charge', state.tools.lantern === 1);
+  await cdp.key('KeyG', 'g');
+  await sleep(300);
+  state = await cdp.evaluate('window.__tidebound.state()');
+  check('G bell with no wardens spends nothing', state.tools.bell === 2);
+  await cdp.key('KeyT', 't');
+  await sleep(300);
+  state = await cdp.evaluate('window.__tidebound.state()');
+  check('T tideglass with no turning walls spends nothing', state.tools.tideglass === 2);
+  const pearlsBeforeDive = state.pearls;
+  await cdp.key('KeyE', 'e');
+  await sleep(300);
+  state = await cdp.evaluate('window.__tidebound.state()');
+  check('E pearl diver dives to a pearl and spends a charge',
+    state.tools.diver === 1 && state.pearls === pearlsBeforeDive + 1);
+  const tideBeforeSecond = state.timeLeft;
+  await cdp.key('KeyH', 'h');
+  await sleep(300);
+  state = await cdp.evaluate('window.__tidebound.state()');
+  check('H second tide buys tide and spends a charge',
+    state.tools.secondtide === 1 && state.timeLeft > tideBeforeSecond + 20);
+  check('panel system numbers live (score/par/charted/wrong)',
+    state.par > 0 && typeof state.score === 'number' && typeof state.wrongTurns === 'number');
+
+  // Act 1 in full by real keyboard play, then jump-stage the finale.
+  for (let levelId = 1; levelId <= 6; levelId++) {
     const result = await playLevel(cdp, levelId);
     state = result.state;
     check(
@@ -279,15 +328,30 @@ async function runTest(cdp) {
     await cdp.screenshot('/tmp/tidebound-shots/won-level-' + levelId + '.jpg');
     state = await cdp.evaluate('window.__tidebound.state()');
     check('level ' + levelId + ' finish panel shows', state.panelOpen);
-    if (levelId < 5) await cdp.clickButton('next');
+    if (levelId < 6) await cdp.clickButton('next');
   }
+  check('act 1 (mazes 1-6) played start to finish', state.mode === 'won');
 
-  // Victory panel is up after level 5; sail again and return to menu.
+  await cdp.evaluate('window.__tidebound.startLevel(144, false)');
+  await sleep(500);
+  state = await cdp.evaluate('window.__tidebound.state()');
+  check('staged jump to finale maze 144', state.mode === 'playing' && state.levelId === 144);
+  const finale = await playLevel(cdp, 144);
+  state = finale.state;
+  check('finale maze 144 played to the lighthouse (' + finale.steps +
+    ' inputs, ' + finale.retries + ' retries, steps ' + state.steps +
+    '/' + state.par + ' par, score ' + state.score + ')', state.mode === 'won');
+  await sleep(1000);
+  await cdp.screenshot('/tmp/tidebound-shots/won-level-144.jpg');
+  state = await cdp.evaluate('window.__tidebound.state()');
+  check('finale finish panel shows', state.panelOpen);
+
+  // Victory panel is up after maze 144; sail again and return to menu.
   const panelText = await cdp.evaluate("document.getElementById('panel-card').innerText");
   check('victory panel names the whole run', /whole run/i.test(panelText));
   await cdp.clickButton('again');
   state = await cdp.evaluate('window.__tidebound.state()');
-  check('play again restarts at level 1', state.mode === 'playing' && state.levelId === 1);
+  check('play again restarts at maze 1', state.mode === 'playing' && state.levelId === 1);
   await cdp.key('KeyP', 'p');
   await sleep(250);
   await cdp.clickButton('menu');
@@ -309,8 +373,16 @@ async function runShots(cdp) {
   ];
   for (const [kind, name] of shots) {
     await goto(cdp, '?shot=' + kind);
+    let state = null;
+    for (let i = 0; i < 320 && !state; i++) {
+      state = await cdp.evaluate(
+        'window.__tidebound && window.__tidebound.game.run && window.__tideboundReady' +
+        ' ? window.__tidebound.state() : null').catch(() => null);
+      if (!state) await sleep(250);
+    }
+    if (!state) throw new Error('shot ' + kind + ' never staged');
     await sleep(1600);
-    const state = await cdp.evaluate('window.__tidebound.state()');
+    state = await cdp.evaluate('window.__tidebound.state()');
     let quality = 84;
     let size = await cdp.screenshot(join(repo, 'screenshots', name), quality);
     while (size > 262144 && quality > 45) {
@@ -318,8 +390,15 @@ async function runShots(cdp) {
       size = await cdp.screenshot(join(repo, 'screenshots', name), quality);
     }
     console.log(name + ': ' + size + ' bytes, quality ' + quality +
-      ', level ' + state.levelId + ', steps ' + state.steps +
-      ', visited ' + state.visited + ', mode ' + state.mode);
+      ', level ' + state.levelId + ', steps ' + state.steps + '/' + state.par +
+      ' par, wrong ' + state.wrongTurns + ', pearls ' + state.pearls +
+      ', charted ' + state.charted + '%, score ' + state.score +
+      ', visited ' + state.visited + ', mode ' + state.mode +
+      ', player ' + state.player.x + ',' + state.player.y +
+      ', guards ' + state.guards.map((g) => g.kind + g.x + ',' + g.y).join(' ') +
+      ', crystalTaken ' + state.crystalTaken +
+      ', crystal ' + (state.crystalCell ? state.crystalCell.x + ',' + state.crystalCell.y : 'none') +
+      ', totals ' + JSON.stringify(state.totals));
     if (size > 262144) throw new Error(name + ' over 256 KiB');
   }
   if (cdp.consoleErrors.length) {
@@ -333,7 +412,7 @@ const { cdp, server, chrome } = await launch();
 try {
   if (mode === 'shots') await runShots(cdp);
   else if (mode === 'fps') {
-    await goto(cdp, '?level=5');
+    await goto(cdp, '?level=144');
     const frames = await cdp.evaluate(`new Promise((resolve) => {
       let count = 0;
       const start = performance.now();
@@ -344,7 +423,7 @@ try {
       };
       requestAnimationFrame(tick);
     })`);
-    console.log('FPS level5 headless swiftshader: ' + (frames / 5).toFixed(1) +
+    console.log('FPS maze144 headless swiftshader: ' + (frames / 5).toFixed(1) +
       ' (' + frames + ' frames in 5s)');
     console.log('state', JSON.stringify(await cdp.evaluate('window.__tidebound.state()')));
     console.log('render info', JSON.stringify(await cdp.evaluate(
