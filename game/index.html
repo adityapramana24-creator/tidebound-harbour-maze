@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TIDEBOUND — The Harbour Maze of the Ninth Tide</title>
+<title>TIDEBOUND — 144 harbour mazes, 24 acts, 12 route tools, charted map, timed and counted</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg viewBox=%270 0 32 32%27%3E%3Ccircle cx=%2716%27 cy=%2716%27 r=%2714%27 fill=%27%230e3a4d%27/%3E%3Cpath d=%27M13 26 L15 8 h2 L19 26 Z%27 fill=%27%23d64533%27/%3E%3Ccircle cx=%2716%27 cy=%277%27 r=%273%27 fill=%27%23ffd98a%27/%3E%3C/svg%3E">
 <link rel="stylesheet" href="./src/style.css">
 <script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script>
@@ -11,30 +11,51 @@
 <body>
 <div id="app"></div>
 
-<div class="hud" id="title">
+<div class="hud panel-box" id="title">
   <h1>TIDEBOUND</h1>
-  <p>THE HARBOUR MAZE OF THE NINTH TIDE</p>
-</div>
-<div class="hud" id="level-card">
-  <div id="level-name">Level 1 · Low Quay</div>
+  <p>144 HARBOUR MAZES · 24 ACTS · 12 ROUTE TOOLS</p>
+  <div id="level-name">Act 1 · Maze 1/144 · Low Quay</div>
   <div id="level-sub">Learn the harbour chart</div>
   <span id="zone-chip">LOW QUAY</span>
-  <div id="content-strip">5 LEVELS · TIDE GATE · SLUICE CANAL · TURNING WALLS · ALGAE STONE · WARDENS + CRYSTAL</div>
 </div>
-<div class="hud" id="stats">
-  TIME <b id="stat-time">02:10</b><br>
-  STEPS <b id="stat-steps">0</b><br>
-  PEARLS <b id="stat-pearls">0 / 5</b><br>
-  <span id="stat-hearts"></span>
+
+<div class="hud panel-box" id="system">
+  <div class="sys-head">ROUTE TOOLS <span>12 named · counted</span></div>
+  <div class="tool" id="tool-key"><b>⚿ Brass Key</b><span class="tool-state">—</span><kbd>AUTO</kbd></div>
+  <div class="tool" id="tool-crystal"><b>◆ Tide Crystal</b><span class="tool-state">—</span><kbd>AUTO</kbd></div>
+  <div class="tool" id="tool-sluice"><b>◉ Sluice Wheel</b><span class="tool-state">—</span><kbd>AUTO</kbd></div>
+  <div class="tool" id="tool-flare"><b>✦ Harbour Flare</b><span class="tool-state">×2</span><kbd>F</kbd></div>
+  <div class="tool" id="tool-thread"><b>~ Backtrack Thread</b><span class="tool-state">×2</span><kbd>B</kbd></div>
+  <div class="tool" id="tool-compass"><b>◎ Brass Compass</b><span class="tool-state">×3</span><kbd>C</kbd></div>
+  <div class="tool" id="tool-anchor"><b>⚓ Tide Anchor</b><span class="tool-state">×2</span><kbd>A</kbd></div>
+  <div class="tool" id="tool-lantern"><b>✺ Storm Lantern</b><span class="tool-state">×2</span><kbd>L</kbd></div>
+  <div class="tool" id="tool-bell"><b>🔔 Harbour Bell</b><span class="tool-state">×2</span><kbd>G</kbd></div>
+  <div class="tool" id="tool-tideglass"><b>◐ Tideglass</b><span class="tool-state">×2</span><kbd>T</kbd></div>
+  <div class="tool" id="tool-diver"><b>● Pearl Diver</b><span class="tool-state">×2</span><kbd>E</kbd></div>
+  <div class="tool" id="tool-secondtide"><b>♥ Second Tide</b><span class="tool-state">×2</span><kbd>H</kbd></div>
+  <div id="objective"></div>
+  <div id="legend">Wrong turn (retracing away) <b>−25 · −2s tide</b> · pearl <b>+150</b> · beat par <b>+10/step</b><br>
+  Gold chart = walked · blue = seen · red dot = EXIT</div>
+</div>
+
+<div class="hud panel-box" id="stats">
+  <div class="stat"><span>SCORE</span><b id="stat-score">0</b></div>
+  <div class="stat"><span>TIME</span><b id="stat-time">02:10</b></div>
+  <div class="stat"><span>STEPS / PAR</span><b id="stat-par">0 / 36</b></div>
+  <div class="stat"><span>CHARTED</span><b id="stat-charted">0%</b></div>
+  <div class="stat"><span>WRONG TURNS</span><b id="stat-wrong">0</b></div>
+  <div class="stat"><span>PEARLS</span><b id="stat-pearls">0 / 5</b></div>
+  <div class="stat hearts-row"><span id="stat-hearts"></span><span id="key-chip"></span></div>
   <div id="tide-track"><div id="tide-fill"></div></div>
 </div>
-<div class="hud" id="crystal-chip"></div>
-<div class="hud" id="objective"></div>
+
+<div class="hud" id="content-banner">144 HARBOUR MAZES</div>
 <div class="hud" id="mapwrap">
-  <span>HARBOUR CHART</span>
-  <canvas id="minimap" width="224" height="224"></canvas>
+  <span id="map-label">HARBOUR CHART · 0% CHARTED</span>
+  <canvas id="minimap" width="216" height="216"></canvas>
 </div>
-<div class="hud" id="controls-hint">WASD walk · click to chart a route · drag to look · R restart · P pause</div>
+<div class="hud" id="controls-hint">WASD walk · click to chart a route · F flare · B thread · C compass · A anchor · L lantern · G bell · T tideglass · E diver · H second tide · drag to look · R restart · P pause</div>
+<div class="hud" id="crystal-chip"></div>
 <div class="hud" id="toast"></div>
 <div id="panel"><div id="panel-card"></div></div>
 
