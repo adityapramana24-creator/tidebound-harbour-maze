@@ -1,21 +1,18 @@
-// TIDEBOUND harbour rendering: an isometric stone harbour on open
-// water, pale walls with teal caps, zone landmarks, and a lighthouse
-// gate whose beam can be found from anywhere on the chart.
+// TIDEBOUND v3 harbour rendering: an isometric harbour of four
+// materials — sandstone quay, timber yards, brick reach, iron steps —
+// on bright open water, with big readable figures and a lighthouse
+// gate whose beam can be found from anywhere on the chart. No wall
+// is green: the material IS the landmark.
 
 import * as THREE from 'three';
-import { ZONE_ACCENT, ZONE_FLOOR, zoneOf } from './levels.js';
+import { ZONE_ACCENT, ZONE_CAP, ZONE_FLOOR, ZONE_WALL, zoneOf } from './levels.js';
 import { cellKey, edgeKey, rotatorOpen } from './logic.js';
 
-const STONE = 0xf3ead2;
-const CAP = 0x177e70;
 const TIMBER = 0x8a5a34;
 const BRASS = 0xc9962e;
 
-function standard(color, roughness = 0.85, extra = {}) {
-  // Lambert, not Standard: the harbour is flat-shaded toy stone, and
-  // Lambert keeps the same read at a fraction of the fragment cost,
-  // which is what lets modest laptops hold a smooth frame rate.
-  const { metalness, ...rest } = extra;
+function standard(color, extra = {}) {
+  const { metalness, roughness, ...rest } = extra;
   return new THREE.MeshLambertMaterial({ color, ...rest });
 }
 
@@ -26,19 +23,16 @@ export class HarbourView {
     this.renderer.setPixelRatio(1);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    // The harbour itself never moves: bake its shadows once per level
-    // and give the walking figures painted blob shadows instead. A
-    // per-frame shadow pass halves the frame rate on modest GPUs.
     this.renderer.shadowMap.autoUpdate = false;
     host.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x0e3a4d);
-    this.scene.fog = new THREE.Fog(0x0e3a4d, 46, 105);
+    this.scene.background = new THREE.Color(0x2b6cb8);
+    this.scene.fog = new THREE.Fog(0x2b6cb8, 70, 150);
     this.camera = new THREE.PerspectiveCamera(42, 1.6, 0.1, 320);
 
-    this.scene.add(new THREE.HemisphereLight(0xd8f2f5, 0x1d4a3a, 1.05));
-    this.sun = new THREE.DirectionalLight(0xffe3b3, 2.2);
+    this.scene.add(new THREE.HemisphereLight(0xffffff, 0x274b63, 1.35));
+    this.sun = new THREE.DirectionalLight(0xffe9c0, 2.3);
     this.sun.position.set(15, 27, 9);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(1024, 1024);
@@ -85,37 +79,33 @@ export class HarbourView {
     this.world = new THREE.Group();
     this.scene.add(this.world);
     this.dynamic = {
-      gateAmount: 0,
-      sluiceAmount: 0,
-      rotators: [],
-      pearls: new Map(),
-      trail: new Map(),
-      guards: [],
-      routeDots: [],
+      gateAmount: 0, sluiceAmount: 0, rotators: [],
+      pearls: new Map(), trail: new Map(), guards: [], routeDots: [],
     };
     this.buildWaterAndBase();
     this.buildFloors();
     this.buildWalls();
+    this.buildProps();
     this.buildLandmarks();
     this.buildTools();
     this.buildLighthouse();
     this.keeper = this.buildKeeper(0xc23b2a, 0x14424f, true);
     this.world.add(this.keeper.group);
+    const wardenLook = {
+      patrol: [0x2c4a7c, 0xf2b134],
+      hunter: [0x4b2a63, 0xb388ff],
+      ambush: [0x6e1423, 0xff5c7a],
+    };
     for (const spawn of level.guardSpawns) {
-      const warden = this.buildKeeper(
-        spawn.kind === 'patrol' ? 0x2c4a7c : 0x4b2a63,
-        spawn.kind === 'patrol' ? 0xf2b134 : 0xb388ff,
-        false,
-      );
+      const [coat, hat] = wardenLook[spawn.kind] || wardenLook.hunter;
+      const warden = this.buildKeeper(coat, hat, false);
       this.world.add(warden.group);
       this.dynamic.guards.push(warden);
     }
     const span = Math.max(level.cfg.width, level.cfg.height);
     const shadow = this.sun.shadow.camera;
-    shadow.left = -span;
-    shadow.right = span;
-    shadow.top = span;
-    shadow.bottom = -span;
+    shadow.left = -span; shadow.right = span;
+    shadow.top = span; shadow.bottom = -span;
     shadow.updateProjectionMatrix();
     this.cameraTarget.set(0, 0, 0);
     this.renderer.shadowMap.needsUpdate = true;
@@ -124,36 +114,53 @@ export class HarbourView {
   buildWaterAndBase() {
     const cfg = this.level.cfg;
     const water = new THREE.Mesh(
-      new THREE.CircleGeometry(Math.max(cfg.width, cfg.height) * 2.3, 40),
-      new THREE.MeshBasicMaterial({ color: 0x14566e }),
+      new THREE.CircleGeometry(Math.max(cfg.width, cfg.height) * 2.4, 40),
+      new THREE.MeshBasicMaterial({ color: 0x124e7d }),
     );
     water.rotation.x = -Math.PI / 2;
     water.position.y = -0.58;
     this.world.add(water);
     this.water = water;
 
-    // Distant harbour silhouettes keep the poster from floating in void.
-    const silhouette = standard(0x0b2f42, 1);
+    // Distant islets and two little boats keep the poster from
+    // floating in void.
+    const silhouette = standard(0x1d3f66);
     for (let i = 0; i < 9; i++) {
       const angle = (i / 9) * Math.PI * 2 + 0.35;
-      const radius = 38 + (i % 3) * 7;
-      const rock = new THREE.Mesh(new THREE.ConeGeometry(3.4 + (i % 4), 4.5 + (i % 3) * 1.7, 7), silhouette);
+      const radius = 40 + (i % 3) * 7;
+      const rock = new THREE.Mesh(
+        new THREE.ConeGeometry(3.4 + (i % 4), 4.5 + (i % 3) * 1.7, 7), silhouette,
+      );
       rock.position.set(Math.cos(angle) * radius, 0.4, Math.sin(angle) * radius - 8);
       this.world.add(rock);
+    }
+    for (const [bx, bz, turn] of [[-cfg.width * 0.85, cfg.height * 0.55, 0.6], [cfg.width * 0.9, -cfg.height * 0.5, -0.9]]) {
+      const boat = new THREE.Group();
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.55, 1.05), standard(0x8a5a34));
+      hull.position.y = 0.1;
+      const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.4, 8), standard(0x5d4128));
+      mast.position.y = 1.4;
+      const sail = new THREE.Mesh(new THREE.ConeGeometry(0.85, 1.9, 4), standard(0xfdf6e3));
+      sail.scale.z = 0.16;
+      sail.position.set(0.45, 1.45, 0);
+      boat.add(hull, mast, sail);
+      boat.position.set(bx, -0.35, bz);
+      boat.rotation.y = turn;
+      this.world.add(boat);
     }
 
     const base = new THREE.Mesh(
       new THREE.BoxGeometry(cfg.width + 1.7, 0.72, cfg.height + 1.7),
-      standard(0x8a6b48, 0.95),
+      standard(0x9a7a52),
     );
     base.position.y = -0.37;
     base.receiveShadow = true;
     this.world.add(base);
     const rim = new THREE.Mesh(
-      new THREE.BoxGeometry(cfg.width + 2.05, 0.22, cfg.height + 2.05),
-      standard(0x6e5136, 0.9),
+      new THREE.BoxGeometry(cfg.width + 2.1, 0.24, cfg.height + 2.1),
+      standard(0x6e5136),
     );
-    rim.position.y = -0.68;
+    rim.position.y = -0.7;
     this.world.add(rim);
   }
 
@@ -169,7 +176,7 @@ export class HarbourView {
     }
     const dummy = new THREE.Object3D();
     byZone.forEach((positions, zone) => {
-      const tiles = new THREE.InstancedMesh(floorGeo, standard(ZONE_FLOOR[zone], 0.92), positions.length);
+      const tiles = new THREE.InstancedMesh(floorGeo, standard(ZONE_FLOOR[zone]), positions.length);
       positions.forEach((pos, i) => {
         dummy.position.set(pos.x, 0.02, pos.z);
         dummy.rotation.set(0, 0, 0);
@@ -179,21 +186,41 @@ export class HarbourView {
       tiles.receiveShadow = true;
       this.world.add(tiles);
     });
-    // Algae-slick stone: glossy teal with pale bubbles, readable at a glance.
-    const slickMat = standard(0x1fa8a0, 0.16, { metalness: 0.05, emissive: 0x0a4a48, emissiveIntensity: 0.35 });
-    const bubbleMat = new THREE.MeshBasicMaterial({ color: 0xd8fff4, transparent: true, opacity: 0.75 });
+    // Algae-slick stone: glossy teal with pale bubbles.
+    const slickMat = standard(0x7bd88f, { emissive: 0x1d5c2e, emissiveIntensity: 0.35 });
+    const bubbleMat = new THREE.MeshBasicMaterial({ color: 0xd8fff4, transparent: true, opacity: 0.8 });
     for (const key of level.slippery) {
       const [x, y] = key.split(',').map(Number);
       const pos = this.cellToWorld(x, y);
-      const slab = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.045, 0.9), slickMat);
-      slab.position.set(pos.x, 0.085, pos.z);
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.05, 0.92), slickMat);
+      slab.position.set(pos.x, 0.09, pos.z);
       slab.receiveShadow = true;
       this.world.add(slab);
       for (let i = 0; i < 3; i++) {
-        const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.045 + i * 0.018, 10, 8), bubbleMat);
-        bubble.position.set(pos.x - 0.24 + i * 0.23, 0.13, pos.z + ((i * 37) % 5 - 2) * 0.11);
+        const bubble = new THREE.Mesh(new THREE.SphereGeometry(0.05 + i * 0.02, 10, 8), bubbleMat);
+        bubble.position.set(pos.x - 0.24 + i * 0.23, 0.14, pos.z + ((i * 37) % 5 - 2) * 0.11);
         this.world.add(bubble);
       }
+    }
+    // Tide currents: bright blue arrow tiles, direction unmistakable.
+    const currentMat = standard(0x1b7fd4, { emissive: 0x0a4a7a, emissiveIntensity: 0.65 });
+    const arrowMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const arrowTurn = { north: Math.PI, south: 0, east: -Math.PI / 2, west: Math.PI / 2 };
+    for (const [key, dir] of level.currents) {
+      const [x, y] = key.split(',').map(Number);
+      const pos = this.cellToWorld(x, y);
+      const tile = new THREE.Mesh(new THREE.BoxGeometry(0.94, 0.055, 0.94), currentMat);
+      tile.position.set(pos.x, 0.095, pos.z);
+      tile.receiveShadow = true;
+      const arrow = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.72, 4), arrowMat);
+      arrow.rotation.x = Math.PI / 2;
+      arrow.scale.y = 1;
+      const holder = new THREE.Group();
+      holder.add(arrow);
+      arrow.position.set(0, 0.16, 0.08);
+      holder.position.copy(pos);
+      holder.rotation.y = arrowTurn[dir];
+      this.world.add(tile, holder);
     }
   }
 
@@ -207,7 +234,7 @@ export class HarbourView {
     const segments = [];
     const add = (ax, ay, bx, by, px, pz, rotated) => {
       if (special.has(edgeKey(ax, ay, bx, by))) return;
-      segments.push({ px, pz, rotated });
+      segments.push({ px, pz, rotated, zone: zoneOf(cfg, ax, ay) });
     };
     for (let y = 0; y < cfg.height; y++) {
       for (let x = 0; x < cfg.width; x++) {
@@ -215,32 +242,89 @@ export class HarbourView {
         const pos = this.cellToWorld(x, y);
         if (cell.n) add(x, y, x, y - 1, pos.x, pos.z - 0.5, false);
         if (cell.w) add(x, y, x - 1, y, pos.x - 0.5, pos.z, true);
-        if (y === cfg.height - 1 && cell.s) segments.push({ px: pos.x, pz: pos.z + 0.5, rotated: false });
-        if (x === cfg.width - 1 && cell.e) segments.push({ px: pos.x + 0.5, pz: pos.z, rotated: true });
+        if (y === cfg.height - 1 && cell.s) {
+          segments.push({ px: pos.x, pz: pos.z + 0.5, rotated: false, zone: zoneOf(cfg, x, y) });
+        }
+        if (x === cfg.width - 1 && cell.e) {
+          segments.push({ px: pos.x + 0.5, pz: pos.z, rotated: true, zone: zoneOf(cfg, x, y) });
+        }
       }
     }
     return segments;
   }
 
   buildWalls() {
+    // Four materials, four cap colours, corner posts at the joins:
+    // sandstone + terracotta, timber + dark oak, brick + cream,
+    // iron slate + brass. The quarter you are in reads instantly.
     const segments = this.wallSegments();
-    const wallGeo = new THREE.BoxGeometry(1.07, 0.84, 0.22);
-    const capGeo = new THREE.BoxGeometry(1.1, 0.11, 0.29);
-    const walls = new THREE.InstancedMesh(wallGeo, standard(STONE, 0.86), segments.length);
-    const caps = new THREE.InstancedMesh(capGeo, standard(CAP, 0.58), segments.length);
+    const wallGeo = new THREE.BoxGeometry(1.1, 1.05, 0.34);
+    const capGeo = new THREE.BoxGeometry(1.14, 0.16, 0.44);
     const dummy = new THREE.Object3D();
-    segments.forEach((segment, i) => {
-      dummy.position.set(segment.px, 0.46, segment.pz);
-      dummy.rotation.set(0, segment.rotated ? Math.PI / 2 : 0, 0);
+    for (let zone = 0; zone < 4; zone++) {
+      const mine = segments.filter((s) => s.zone === zone);
+      if (!mine.length) continue;
+      const walls = new THREE.InstancedMesh(wallGeo, standard(ZONE_WALL[zone]), mine.length);
+      const caps = new THREE.InstancedMesh(capGeo, standard(ZONE_CAP[zone]), mine.length);
+      mine.forEach((segment, i) => {
+        dummy.position.set(segment.px, 0.58, segment.pz);
+        dummy.rotation.set(0, segment.rotated ? Math.PI / 2 : 0, 0);
+        dummy.updateMatrix();
+        walls.setMatrixAt(i, dummy.matrix);
+        dummy.position.y = 1.16;
+        dummy.updateMatrix();
+        caps.setMatrixAt(i, dummy.matrix);
+      });
+      walls.castShadow = walls.receiveShadow = true;
+      caps.receiveShadow = true;
+      this.world.add(walls, caps);
+    }
+    // Corner posts where walls meet, capped with zone-coloured balls.
+    const cfg = this.level.cfg;
+    const posts = [];
+    for (let gy = 0; gy <= cfg.height; gy++) {
+      for (let gx = 0; gx <= cfg.width; gx++) {
+        if ((gx + gy) % 2 === 0) posts.push({ gx, gy });
+      }
+    }
+    const postGeo = new THREE.CylinderGeometry(0.13, 0.15, 1.5, 8);
+    const postMesh = new THREE.InstancedMesh(postGeo, standard(0x4a3826), posts.length);
+    posts.forEach((post, i) => {
+      dummy.position.set(post.gx - cfg.width / 2, 0.75, post.gy - cfg.height / 2);
+      dummy.rotation.set(0, 0, 0);
       dummy.updateMatrix();
-      walls.setMatrixAt(i, dummy.matrix);
-      dummy.position.y = 0.93;
-      dummy.updateMatrix();
-      caps.setMatrixAt(i, dummy.matrix);
+      postMesh.setMatrixAt(i, dummy.matrix);
     });
-    walls.castShadow = walls.receiveShadow = true;
-    caps.receiveShadow = true;
-    this.world.add(walls, caps);
+    postMesh.castShadow = true;
+    this.world.add(postMesh);
+  }
+
+  buildProps() {
+    // Harbour clutter in dead-end corners: barrels and crates in zone
+    // colours. Decoration only — tucked into corners, never hiding
+    // a corridor mouth.
+    const level = this.level;
+    const cfg = level.cfg;
+    const barrelGeo = new THREE.CylinderGeometry(0.17, 0.19, 0.42, 12);
+    const crateGeo = new THREE.BoxGeometry(0.36, 0.36, 0.36);
+    let placed = 0;
+    for (let y = 0; y < cfg.height && placed < 26; y++) {
+      for (let x = 0; x < cfg.width && placed < 26; x++) {
+        if ((x * 7 + y * 13) % 9 !== 0) continue;
+        if (x === level.start.x && y === level.start.y) continue;
+        if (x === level.exit.x && y === level.exit.y) continue;
+        const pos = this.cellToWorld(x, y);
+        const zone = zoneOf(cfg, x, y);
+        const prop = placed % 2 === 0
+          ? new THREE.Mesh(barrelGeo, standard(ZONE_ACCENT[zone]))
+          : new THREE.Mesh(crateGeo, standard(0xa9743f));
+        prop.position.set(pos.x + 0.31, 0.26, pos.z + 0.31);
+        prop.rotation.y = (x + y) * 0.4;
+        prop.castShadow = true;
+        this.world.add(prop);
+        placed++;
+      }
+    }
   }
 
   edgePose(edge) {
@@ -256,30 +340,27 @@ export class HarbourView {
     const group = new THREE.Group();
     group.position.copy(mid);
     group.rotation.y = rotated ? Math.PI / 2 : 0;
-    const frameMat = standard(0x5d4128, 0.8);
-    for (const side of [-0.52, 0.52]) {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.16, 1.45, 0.3), frameMat);
-      post.position.set(side, 0.72, 0);
+    const frameMat = standard(0x5d4128);
+    for (const side of [-0.54, 0.54]) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 1.6, 0.34), frameMat);
+      post.position.set(side, 0.8, 0);
       post.castShadow = true;
       group.add(post);
-      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), standard(BRASS, 0.3, { metalness: 0.7 }));
-      knob.position.set(side, 1.52, 0);
+      const knob = new THREE.Mesh(new THREE.SphereGeometry(0.13, 12, 10), standard(BRASS));
+      knob.position.set(side, 1.68, 0);
       group.add(knob);
     }
     const doors = [];
     for (const side of [-1, 1]) {
       const hinge = new THREE.Group();
-      hinge.position.set(side * 0.5, 0, 0);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.02, 0.12), standard(color, 0.72));
-      panel.position.set(-side * 0.25, 0.55, 0);
+      hinge.position.set(side * 0.52, 0, 0);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.14, 0.13), standard(color));
+      panel.position.set(-side * 0.26, 0.62, 0);
       panel.castShadow = true;
       hinge.add(panel);
-      for (const bandY of [0.28, 0.82]) {
-        const band = new THREE.Mesh(
-          new THREE.BoxGeometry(0.52, 0.09, 0.15),
-          standard(BRASS, 0.35, { metalness: 0.65 }),
-        );
-        band.position.set(-side * 0.25, bandY, 0);
+      for (const bandY of [0.3, 0.94]) {
+        const band = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.1, 0.16), standard(BRASS));
+        band.position.set(-side * 0.26, bandY, 0);
         hinge.add(band);
       }
       group.add(hinge);
@@ -287,8 +368,8 @@ export class HarbourView {
     }
     const bridge = new THREE.Group();
     for (let i = 0; i < 4; i++) {
-      const plank = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.07, 0.2), standard(TIMBER, 0.85));
-      plank.position.set(0, 0.08, -0.36 + i * 0.24);
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.08, 0.22), standard(TIMBER));
+      plank.position.set(0, 0.09, -0.38 + i * 0.25);
       plank.receiveShadow = true;
       bridge.add(plank);
     }
@@ -300,46 +381,76 @@ export class HarbourView {
 
   buildTools() {
     const level = this.level;
-    if (level.gate) this.dynamic.gate = this.buildGateDoor(level.gate, 0x9a6436);
+    if (level.gate) {
+      this.dynamic.gate = this.buildGateDoor(level.gate, level.keyCell ? 0x7a4a12 : 0x9a6436);
+    }
     if (level.sluice) {
       this.dynamic.sluice = this.buildGateDoor(level.sluice, 0x1f7a8c);
       const { mid, rotated } = this.edgePose(level.sluice);
       const channel = new THREE.Mesh(
-        new THREE.BoxGeometry(rotated ? 1.5 : 0.62, 0.05, rotated ? 0.62 : 1.5),
-        standard(0x1b7f9e, 0.2, { emissive: 0x0a3d52, emissiveIntensity: 0.5 }),
+        new THREE.BoxGeometry(rotated ? 1.6 : 0.66, 0.06, rotated ? 0.66 : 1.6),
+        standard(0x1b7f9e, { emissive: 0x0a3d52, emissiveIntensity: 0.55 }),
       );
-      channel.position.set(mid.x, 0.075, mid.z);
+      channel.position.set(mid.x, 0.08, mid.z);
       this.world.add(channel);
-      this.dynamic.sluiceChannel = channel;
     }
     if (level.switchCell) {
       const pos = this.cellToWorld(level.switchCell.x, level.switchCell.y);
       const plate = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.36, 0.42, 0.11, 24),
-        standard(BRASS, 0.28, { metalness: 0.78, emissive: 0x5a3a08, emissiveIntensity: 0.35 }),
+        new THREE.CylinderGeometry(0.4, 0.46, 0.12, 24),
+        standard(BRASS, { emissive: 0x5a3a08, emissiveIntensity: 0.4 }),
       );
-      plate.position.set(pos.x, 0.11, pos.z);
+      plate.position.set(pos.x, 0.12, pos.z);
       plate.castShadow = true;
-      const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.17), new THREE.MeshBasicMaterial({ color: 0xffd98a }));
-      star.position.set(pos.x, 0.42, pos.z);
+      const star = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.2), new THREE.MeshBasicMaterial({ color: 0xffd98a }),
+      );
+      star.position.set(pos.x, 0.48, pos.z);
       this.world.add(plate, star);
       this.dynamic.switchPlate = plate;
       this.dynamic.switchStar = star;
     }
+    if (level.keyCell) {
+      // The great brass key, floating and turning over its plinth —
+      // big enough to spot across the whole harbour.
+      const pos = this.cellToWorld(level.keyCell.x, level.keyCell.y);
+      const keyGroup = new THREE.Group();
+      const gold = standard(0xffc93e, { emissive: 0x8a5a00, emissiveIntensity: 0.55 });
+      const bow = new THREE.Mesh(new THREE.TorusGeometry(0.3, 0.09, 12, 28), gold);
+      bow.position.y = 0.42;
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, 0.85, 12), gold);
+      shaft.position.y = -0.25;
+      const toothA = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.11, 0.11), gold);
+      toothA.position.set(0.16, -0.5, 0);
+      const toothB = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.11, 0.11), gold);
+      toothB.position.set(0.13, -0.68, 0);
+      const plinth = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.36, 0.46, 0.32, 8), standard(0x7a4a12),
+      );
+      plinth.position.y = -1.05;
+      keyGroup.add(bow, shaft, toothA, toothB, plinth);
+      keyGroup.position.set(pos.x, 1.35, pos.z);
+      keyGroup.traverse((node) => { node.castShadow = true; });
+      const glow = new THREE.PointLight(0xffc93e, 16, 8);
+      glow.position.set(pos.x, 1.5, pos.z);
+      this.world.add(keyGroup, glow);
+      this.dynamic.keyGroup = keyGroup;
+      this.dynamic.keyGlow = glow;
+    }
     if (level.sluiceWheel) {
       const pos = this.cellToWorld(level.sluiceWheel.x, level.sluiceWheel.y);
       const wheel = new THREE.Group();
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.34, 0.055, 10, 28), standard(0x1f7a8c, 0.45, { metalness: 0.4 }));
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(0.38, 0.06, 10, 28), standard(0x1f7a8c));
       wheel.add(rim);
       for (let i = 0; i < 3; i++) {
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.66, 0.055, 0.055), standard(BRASS, 0.35, { metalness: 0.6 }));
+        const spoke = new THREE.Mesh(new THREE.BoxGeometry(0.74, 0.06, 0.06), standard(BRASS));
         spoke.rotation.z = (i * Math.PI) / 3;
         wheel.add(spoke);
       }
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.55, 10), standard(TIMBER, 0.85));
-      post.position.y = -0.42;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.6, 10), standard(TIMBER));
+      post.position.y = -0.46;
       wheel.add(post);
-      wheel.position.set(pos.x + 0.3, 0.78, pos.z - 0.3);
+      wheel.position.set(pos.x + 0.3, 0.86, pos.z - 0.3);
       wheel.rotation.y = Math.PI / 5;
       this.world.add(wheel);
       this.dynamic.sluiceWheel = wheel;
@@ -348,31 +459,30 @@ export class HarbourView {
       const { mid, rotated } = this.edgePose(rotator);
       const pivot = new THREE.Group();
       pivot.position.copy(mid);
-      const segment = new THREE.Mesh(new THREE.BoxGeometry(1.02, 0.84, 0.22), standard(0xe8dcc0, 0.8));
-      segment.position.y = 0.46;
+      const segment = new THREE.Mesh(new THREE.BoxGeometry(1.04, 0.92, 0.24), standard(0xe8dcc0));
+      segment.position.y = 0.5;
       segment.castShadow = true;
-      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.08, 0.14, 0.35), standard(0xd98a2b, 0.5));
-      cap.position.y = 0.93;
-      const axle = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.09, 0.09, 1.5, 12),
-        standard(BRASS, 0.3, { metalness: 0.7 }),
-      );
-      axle.position.y = 0.75;
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.16, 0.4), standard(0xd98a2b));
+      cap.position.y = 1.02;
+      const axle = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 1.65, 12), standard(BRASS));
+      axle.position.y = 0.82;
       pivot.add(segment, cap, axle);
       pivot.rotation.y = rotated ? Math.PI / 2 : 0;
       this.world.add(pivot);
       this.dynamic.rotators.push({ rotator, pivot, baseRotation: pivot.rotation.y, angle: 0 });
     }
-    const pearlMat = standard(0xffffff, 0.18, { metalness: 0.15, emissive: 0x888888, emissiveIntensity: 0.25 });
-    const shellMat = standard(0xf2a65a, 0.7);
+    const pearlMat = standard(0xffffff, { emissive: 0x999999, emissiveIntensity: 0.3 });
+    const shellMat = standard(0xf2a65a);
     for (const [key, pearl] of level.pearls) {
       const pos = this.cellToWorld(pearl.x, pearl.y);
       const group = new THREE.Group();
-      const shell = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), shellMat);
+      const shell = new THREE.Mesh(
+        new THREE.SphereGeometry(0.27, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), shellMat,
+      );
       shell.rotation.x = Math.PI;
-      shell.position.y = 0.16;
-      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.16, 18, 14), pearlMat);
-      orb.position.y = 0.3;
+      shell.position.y = 0.18;
+      const orb = new THREE.Mesh(new THREE.SphereGeometry(0.19, 18, 14), pearlMat);
+      orb.position.y = 0.34;
       orb.castShadow = true;
       group.add(shell, orb);
       group.position.set(pos.x, 0.05, pos.z);
@@ -383,23 +493,25 @@ export class HarbourView {
       const pos = this.cellToWorld(level.crystalCell.x, level.crystalCell.y);
       const crystal = new THREE.Group();
       const gem = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.42),
-        standard(0x54e0ff, 0.12, { emissive: 0x1599bb, emissiveIntensity: 0.9, metalness: 0.1 }),
+        new THREE.OctahedronGeometry(0.48),
+        standard(0x54e0ff, { emissive: 0x1599bb, emissiveIntensity: 0.95 }),
       );
-      gem.position.y = 0.85;
+      gem.position.y = 0.95;
       gem.castShadow = true;
-      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.44, 0.35, 8), standard(0x31556b, 0.8));
-      plinth.position.y = 0.2;
+      const plinth = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.38, 0.48, 0.38, 8), standard(0x31556b),
+      );
+      plinth.position.y = 0.22;
       const halo = new THREE.Mesh(
-        new THREE.TorusGeometry(0.58, 0.035, 10, 36),
-        new THREE.MeshBasicMaterial({ color: 0x9ff3ff, transparent: true, opacity: 0.85 }),
+        new THREE.TorusGeometry(0.66, 0.04, 10, 36),
+        new THREE.MeshBasicMaterial({ color: 0x9ff3ff, transparent: true, opacity: 0.9 }),
       );
       halo.rotation.x = Math.PI / 2;
-      halo.position.y = 0.85;
+      halo.position.y = 0.95;
       crystal.add(gem, plinth, halo);
       crystal.position.copy(pos);
-      const light = new THREE.PointLight(0x54e0ff, 14, 7);
-      light.position.set(pos.x, 1.2, pos.z);
+      const light = new THREE.PointLight(0x54e0ff, 16, 8);
+      light.position.set(pos.x, 1.35, pos.z);
       this.world.add(crystal, light);
       this.dynamic.crystal = crystal;
       this.dynamic.crystalGem = gem;
@@ -416,32 +528,31 @@ export class HarbourView {
       { x: cfg.width - 1, y: 0 },
     ];
     spots.forEach((spot, zone) => {
-      if (zone === 3) return; // the lighthouse itself marks zone four
+      if (zone === 3) return;
       const pos = this.cellToWorld(spot.x, spot.y);
       const group = new THREE.Group();
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, 2.0, 10), standard(0x6b4a2f, 0.82));
-      pole.position.y = 1.0;
+      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.14, 2.3, 10), standard(0x6b4a2f));
+      pole.position.y = 1.15;
       pole.castShadow = true;
       const ball = new THREE.Mesh(
-        new THREE.SphereGeometry(0.31, 18, 14),
-        standard(ZONE_ACCENT[zone], 0.35, { emissive: ZONE_ACCENT[zone], emissiveIntensity: 0.3 }),
+        new THREE.SphereGeometry(0.36, 18, 14),
+        standard(ZONE_ACCENT[zone], { emissive: ZONE_ACCENT[zone], emissiveIntensity: 0.35 }),
       );
-      ball.position.y = 2.22;
+      ball.position.y = 2.55;
       ball.castShadow = true;
-      const flag = new THREE.Mesh(new THREE.ConeGeometry(0.3, 0.62, 4), standard(ZONE_ACCENT[zone], 0.7));
+      const flag = new THREE.Mesh(new THREE.ConeGeometry(0.34, 0.72, 4), standard(ZONE_ACCENT[zone]));
       flag.rotation.z = -Math.PI / 2;
-      flag.position.set(0.34, 1.82, 0);
+      flag.position.set(0.4, 2.1, 0);
       group.add(pole, ball, flag);
-      const outX = spot.x === 0 ? -0.72 : 0.72;
-      const outZ = spot.y === 0 ? -0.72 : 0.72;
+      const outX = spot.x === 0 ? -0.78 : 0.78;
+      const outZ = spot.y === 0 ? -0.78 : 0.78;
       group.position.set(pos.x + outX, 0, pos.z + outZ);
       this.world.add(group);
     });
-    // Start dock: two posts and a rope, so home reads instantly.
     const start = this.cellToWorld(this.level.start.x, this.level.start.y);
-    for (const dx of [-0.42, 0.42]) {
-      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.8, 10), standard(TIMBER, 0.85));
-      post.position.set(start.x + dx, 0.4, start.z + 0.42);
+    for (const dx of [-0.44, 0.44]) {
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.9, 10), standard(TIMBER));
+      post.position.set(start.x + dx, 0.45, start.z + 0.44);
       post.castShadow = true;
       this.world.add(post);
     }
@@ -453,48 +564,47 @@ export class HarbourView {
     const stripes = [0xf6f1e3, 0xd64533, 0xf6f1e3, 0xd64533];
     stripes.forEach((color, i) => {
       const seg = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.33 - i * 0.04, 0.38 - i * 0.04, 0.62, 20),
-        standard(color, 0.55),
+        new THREE.CylinderGeometry(0.38 - i * 0.045, 0.44 - i * 0.045, 0.7, 20),
+        standard(color),
       );
-      seg.position.y = 0.31 + i * 0.62;
+      seg.position.y = 0.35 + i * 0.7;
       seg.castShadow = true;
       tower.add(seg);
     });
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.3, 20, 16), new THREE.MeshBasicMaterial({ color: 0xffd98a }));
-    lamp.position.y = 2.86;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.44, 0.52, 20), standard(0x14424f, 0.6));
-    roof.position.y = 3.38;
+    const lamp = new THREE.Mesh(
+      new THREE.SphereGeometry(0.35, 20, 16), new THREE.MeshBasicMaterial({ color: 0xffd98a }),
+    );
+    lamp.position.y = 3.22;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(0.5, 0.6, 20), standard(0x14424f));
+    roof.position.y = 3.8;
     roof.castShadow = true;
     const beam = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.12, 0.46, 7.2, 20, 1, true),
+      new THREE.CylinderGeometry(0.14, 0.52, 8, 20, 1, true),
       new THREE.MeshBasicMaterial({
-        color: 0xffd98a,
-        transparent: true,
-        opacity: 0.13,
-        side: THREE.DoubleSide,
-        depthWrite: false,
+        color: 0xffd98a, transparent: true, opacity: 0.15,
+        side: THREE.DoubleSide, depthWrite: false,
       }),
     );
-    beam.position.y = 6.4;
+    beam.position.y = 7.1;
     const sweep = new THREE.Mesh(
-      new THREE.ConeGeometry(1.5, 6.5, 20, 1, true),
+      new THREE.ConeGeometry(1.7, 7.2, 20, 1, true),
       new THREE.MeshBasicMaterial({
-        color: 0xffd98a,
-        transparent: true,
-        opacity: 0.055,
-        side: THREE.DoubleSide,
-        depthWrite: false,
+        color: 0xffd98a, transparent: true, opacity: 0.06,
+        side: THREE.DoubleSide, depthWrite: false,
       }),
     );
     sweep.rotation.z = Math.PI / 2.25;
-    sweep.position.set(-2.9, 2.7, 0);
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.07, 12, 36), new THREE.MeshBasicMaterial({ color: 0xff9d7a }));
+    sweep.position.set(-3.2, 3.0, 0);
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.72, 0.08, 12, 36), new THREE.MeshBasicMaterial({ color: 0xff9d7a }),
+    );
     ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.13;
+    ring.position.y = 0.14;
     tower.add(lamp, roof, beam, sweep, ring);
+    tower.scale.setScalar(1.3);
     tower.position.copy(pos);
-    const glow = new THREE.PointLight(0xffc46b, 34, 13);
-    glow.position.set(pos.x, 3.1, pos.z);
+    const glow = new THREE.PointLight(0xffc46b, 38, 14);
+    glow.position.set(pos.x, 3.5, pos.z);
     this.world.add(tower, glow);
     this.dynamic.lighthouse = tower;
     this.dynamic.lamp = lamp;
@@ -503,53 +613,63 @@ export class HarbourView {
   }
 
   buildKeeper(coatColor, hatColor, isPlayer) {
+    // Big figures with a ground ring: readable silhouettes even in a
+    // 768x480 contact sheet. Player ring white, warden rings red.
     const group = new THREE.Group();
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.46, 0.055, 10, 32),
+      new THREE.MeshBasicMaterial({ color: isPlayer ? 0xffffff : 0xff4040 }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.y = 0.1;
+    group.add(ring);
     const blob = new THREE.Mesh(
-      new THREE.CircleGeometry(0.34, 20),
-      new THREE.MeshBasicMaterial({ color: 0x06222e, transparent: true, opacity: 0.42 }),
+      new THREE.CircleGeometry(0.4, 20),
+      new THREE.MeshBasicMaterial({ color: 0x06222e, transparent: true, opacity: 0.4 }),
     );
     blob.rotation.x = -Math.PI / 2;
-    blob.position.y = 0.075;
+    blob.position.y = 0.08;
     group.add(blob);
-    const coat = new THREE.Mesh(new THREE.ConeGeometry(0.31, 0.88, 18), standard(coatColor, 0.68));
-    coat.position.y = 0.46;
-    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.045, 8, 20), standard(BRASS, 0.35, { metalness: 0.6 }));
+    const coat = new THREE.Mesh(new THREE.ConeGeometry(0.36, 1.0, 18), standard(coatColor));
+    coat.position.y = 0.52;
+    coat.castShadow = true;
+    const belt = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.055, 8, 20), standard(BRASS));
     belt.rotation.x = Math.PI / 2;
-    belt.position.y = 0.52;
-    const head = new THREE.Mesh(new THREE.SphereGeometry(0.215, 20, 16), standard(0xf2c49b, 0.62));
-    head.position.y = 1.07;
+    belt.position.y = 0.6;
+    const head = new THREE.Mesh(new THREE.SphereGeometry(0.26, 20, 16), standard(0xf2c49b));
+    head.position.y = 1.24;
     head.castShadow = true;
-    const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.28, 0.21, 18), standard(hatColor, 0.58));
-    hat.position.y = 1.3;
+    const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.33, 0.26, 18), standard(hatColor));
+    hat.position.y = 1.52;
     hat.castShadow = true;
-    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.045, 20), standard(hatColor, 0.58));
-    brim.position.y = 1.2;
+    const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.055, 20), standard(hatColor));
+    brim.position.y = 1.4;
     const armL = new THREE.Group();
     const armR = new THREE.Group();
     for (const [arm, side] of [[armL, -1], [armR, 1]]) {
-      const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.085, 0.52, 10), standard(coatColor, 0.7));
-      limb.position.y = -0.24;
+      const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.1, 0.62, 10), standard(coatColor));
+      limb.position.y = -0.28;
       limb.castShadow = true;
       arm.add(limb);
-      arm.position.set(side * 0.3, 0.82, 0);
+      arm.position.set(side * 0.36, 0.96, 0);
       arm.rotation.z = side * 0.35;
       group.add(arm);
     }
     const lantern = new THREE.Mesh(
-      new THREE.BoxGeometry(0.2, 0.27, 0.2),
+      new THREE.BoxGeometry(0.26, 0.34, 0.26),
       new THREE.MeshBasicMaterial({ color: isPlayer ? 0xffd98a : 0xc9a7ff }),
     );
-    lantern.position.set(0.44, 0.58, 0.12);
-    const lanternFrame = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.24), standard(0x3a2c1c, 0.7));
-    lanternFrame.position.set(0.44, 0.74, 0.12);
+    lantern.position.set(0.54, 0.66, 0.14);
+    const lanternFrame = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.06, 0.3), standard(0x3a2c1c));
+    lanternFrame.position.set(0.54, 0.86, 0.14);
     const ice = new THREE.Mesh(
-      new THREE.BoxGeometry(0.85, 1.65, 0.85),
+      new THREE.BoxGeometry(1.0, 1.95, 1.0),
       new THREE.MeshStandardMaterial({ color: 0x9ff3ff, transparent: true, opacity: 0.34, roughness: 0.15 }),
     );
-    ice.position.y = 0.85;
+    ice.position.y = 0.98;
     ice.visible = false;
     group.add(coat, belt, head, hat, brim, lantern, lanternFrame, ice);
-    group.scale.setScalar(1.52);
+    group.scale.setScalar(isPlayer ? 1.62 : 1.56);
     return { group, armL, armR, lantern, ice, walkPhase: Math.random() * 6 };
   }
 
@@ -559,7 +679,7 @@ export class HarbourView {
     const velocities = [];
     for (let i = 0; i < count; i++) {
       positions[i * 3] = pos.x;
-      positions[i * 3 + 1] = 0.7;
+      positions[i * 3 + 1] = 0.8;
       positions[i * 3 + 2] = pos.z;
       const angle = (i / count) * Math.PI * 2;
       velocities.push(new THREE.Vector3(Math.cos(angle) * 1.6, 2.4 + (i % 5) * 0.35, Math.sin(angle) * 1.6));
@@ -568,7 +688,7 @@ export class HarbourView {
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
     const points = new THREE.Points(
       geometry,
-      new THREE.PointsMaterial({ color, size: 0.13, transparent: true, opacity: 1 }),
+      new THREE.PointsMaterial({ color, size: 0.14, transparent: true, opacity: 1 }),
     );
     this.world.add(points);
     this.bursts.push({ points, velocities, life: 0 });
@@ -577,26 +697,26 @@ export class HarbourView {
   setRoute(cells) {
     for (const dot of this.dynamic.routeDots) this.world.remove(dot);
     this.dynamic.routeDots = [];
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: true, opacity: 0.95 });
     for (const cell of cells) {
       const pos = this.cellToWorld(cell.x, cell.y);
-      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.13, 16), mat);
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.21, 16), mat);
       dot.rotation.x = -Math.PI / 2;
-      dot.position.set(pos.x, 0.12, pos.z);
+      dot.position.set(pos.x, 0.13, pos.z);
       this.world.add(dot);
       this.dynamic.routeDots.push(dot);
     }
   }
 
   syncTrail(run) {
-    const mat = new THREE.MeshBasicMaterial({ color: 0x2fae8f, transparent: true, opacity: 0.9 });
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffb703, transparent: true, opacity: 0.95 });
     for (const key of run.visited) {
       if (this.dynamic.trail.has(key)) continue;
       const [x, y] = key.split(',').map(Number);
       const pos = this.cellToWorld(x, y);
-      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.16, 20), mat);
+      const dot = new THREE.Mesh(new THREE.CircleGeometry(0.18, 20), mat);
       dot.rotation.x = -Math.PI / 2;
-      dot.position.set(pos.x, 0.1, pos.z);
+      dot.position.set(pos.x, 0.11, pos.z);
       this.world.add(dot);
       this.dynamic.trail.set(key, dot);
     }
@@ -604,19 +724,25 @@ export class HarbourView {
 
   placeFigure(figure, cellFloat, facingAngle, moving, time, frozen) {
     const pos = this.cellToWorld(cellFloat.x, cellFloat.y);
-    figure.group.position.set(pos.x, moving ? Math.abs(Math.sin(time * 11 + figure.walkPhase)) * 0.07 : Math.sin(time * 2.2 + figure.walkPhase) * 0.02, pos.z);
+    figure.group.position.set(
+      pos.x,
+      moving ? Math.abs(Math.sin(time * 11 + figure.walkPhase)) * 0.08
+        : Math.sin(time * 2.2 + figure.walkPhase) * 0.02,
+      pos.z,
+    );
     let delta = facingAngle - figure.group.rotation.y;
     while (delta > Math.PI) delta -= Math.PI * 2;
     while (delta < -Math.PI) delta += Math.PI * 2;
     figure.group.rotation.y += delta * 0.22;
-    const swing = moving ? Math.sin(time * 11 + figure.walkPhase) * 0.65 : Math.sin(time * 2.2 + figure.walkPhase) * 0.08;
+    const swing = moving
+      ? Math.sin(time * 11 + figure.walkPhase) * 0.65
+      : Math.sin(time * 2.2 + figure.walkPhase) * 0.08;
     figure.armL.rotation.x = swing;
     figure.armR.rotation.x = -swing;
-    figure.lantern.position.y = 0.58 + Math.sin(time * 5 + figure.walkPhase) * 0.035;
+    figure.lantern.position.y = 0.66 + Math.sin(time * 5 + figure.walkPhase) * 0.04;
     figure.ice.visible = !!frozen;
   }
 
-  // playerFloat/guardFloats are interpolated cell coordinates from main.
   sync(run, playerFloat, guardFloats, moving, time, dt) {
     const level = this.level;
     this.syncTrail(run);
@@ -653,10 +779,16 @@ export class HarbourView {
       this.dynamic.sluice.bridge.visible = this.dynamic.sluiceAmount > 0.25;
     }
     if (this.dynamic.switchPlate) {
-      this.dynamic.switchPlate.position.y = run.switchOn ? 0.06 : 0.11;
+      this.dynamic.switchPlate.position.y = run.switchOn ? 0.07 : 0.12;
       this.dynamic.switchStar.rotation.y = time * 2.4;
-      this.dynamic.switchStar.position.y = 0.42 + Math.sin(time * 3) * 0.05;
+      this.dynamic.switchStar.position.y = 0.48 + Math.sin(time * 3) * 0.05;
       this.dynamic.switchStar.visible = !run.switchOn;
+    }
+    if (this.dynamic.keyGroup) {
+      this.dynamic.keyGroup.visible = !run.hasKey;
+      this.dynamic.keyGlow.visible = !run.hasKey;
+      this.dynamic.keyGroup.rotation.y = time * 1.6;
+      this.dynamic.keyGroup.position.y = 1.35 + Math.sin(time * 2.2) * 0.1;
     }
     if (this.dynamic.sluiceWheel) {
       this.dynamic.sluiceWheel.rotation.z = run.sluiceOpen ? time * 1.4 : Math.sin(time * 1.2) * 0.08;
@@ -671,14 +803,14 @@ export class HarbourView {
       const mesh = this.dynamic.pearls.get(key);
       if (mesh) {
         mesh.visible = !pearl.taken;
-        mesh.position.y = 0.05 + Math.sin(time * 2.6 + pearl.x) * 0.035;
+        mesh.position.y = 0.05 + Math.sin(time * 2.6 + pearl.x) * 0.04;
         mesh.rotation.y = time * 0.8;
       }
     }
     if (this.dynamic.crystal) {
       this.dynamic.crystal.visible = !run.crystalTaken;
       this.dynamic.crystalGem.rotation.y = time * 1.8;
-      this.dynamic.crystalGem.position.y = 0.85 + Math.sin(time * 2.4) * 0.09;
+      this.dynamic.crystalGem.position.y = 0.95 + Math.sin(time * 2.4) * 0.1;
       this.dynamic.crystalHalo.rotation.z = time * 1.2;
     }
     this.dynamic.lamp.scale.setScalar(1 + Math.sin(time * 3.2) * 0.1);
@@ -706,19 +838,20 @@ export class HarbourView {
       }
     }
 
-    // Isometric poster camera with a gentle lean toward the keeper.
     const cfg = level.cfg;
     const span = Math.max(cfg.width, cfg.height);
     const playerWorld = this.cellToWorld(playerFloat.x, playerFloat.y);
+    // Target sits west of centre so the harbour renders right of the
+    // left system panel instead of underneath it.
     const desiredTarget = new THREE.Vector3(
-      THREE.MathUtils.clamp(playerWorld.x * 0.2, -2.2, 2.2),
+      THREE.MathUtils.clamp(playerWorld.x * 0.18, -2.2, 2.2) - 1.55,
       0,
-      THREE.MathUtils.clamp(playerWorld.z * 0.2, -2.2, 2.2),
+      THREE.MathUtils.clamp(playerWorld.z * 0.18, -2.2, 2.2),
     );
     this.cameraTarget.lerp(desiredTarget, Math.min(1, dt * 2.4));
     const azimuth = this.orbit.azimuth;
-    const height = span * (1.52 + this.orbit.lift) * this.orbit.zoom;
-    const depth = span * 1.24 * this.orbit.zoom;
+    const height = span * (1.58 + this.orbit.lift) * this.orbit.zoom;
+    const depth = span * 1.2 * this.orbit.zoom;
     this.camera.position.set(
       this.cameraTarget.x + Math.sin(azimuth) * depth,
       height,
